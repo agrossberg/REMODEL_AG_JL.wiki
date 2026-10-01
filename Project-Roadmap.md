@@ -1,5 +1,7 @@
 Aim 1: Integrate spatial and single-cell sequencing transcriptomics datasets 
 
+* See: [Aim 1](https://github.com/agrossberg/REMODEL_AG_JL/wiki/Aim-1)
+
 Aim 2: Describe organ-specific regenerative transcriptomic programs 
 
 * Subaim: Understand how these differ across injury models 

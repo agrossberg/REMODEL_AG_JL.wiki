@@ -78,13 +78,6 @@ Three limitations of v3: estimated and actual times are correlated but not equal
 ***
 
 
-# Evaluation approach 
-
-- **Test data.** Notexin fibroblasts (`walter_fib_all.h5ad`; 38,754 cells, 65 mice), the dataset used for the preliminary results on the project slides.
-- **Design.** Each analysis changes a single step of v3 and holds all other steps constant.
-- **Metric.** Mean absolute difference between each mouse's median estimated time and its collection time, over injured mice. Mice, not cells, are treated as independent units.
-- **Validation of v4.** Leave-one-mouse-out (each mouse is estimated with a model fitted without it) and leave-one-study-out (all mice from one GEO series are withheld).
-
 ## Data integrity
 
 All objects in `Original_Work_DM/MuscleObjects` were compared with the corresponding GEO sample records.
@@ -205,7 +198,7 @@ hours_all[is_regen] = np.exp(t_star[is_regen]) - 1           # times assigned to
 
 <img width="750" height="425" alt="07_issue5_resting_filter" src="https://github.com/user-attachments/assets/2b24e861-7743-497c-b9a1-75d2a09673be" />
 
-**Figure 6.** Normalised distance from the uninjured state along the reference trajectory, with the v3 threshold. Shaded regions are below the threshold.
+**Figure 6.** Normalized distance from the uninjured state along the reference trajectory, with the v3 threshold. Shaded regions are below the threshold.
 
 **Proposed modification.** Remove the classification step and compute a posterior distribution over time for every sample.
 
@@ -227,25 +220,6 @@ residual_norm = sq_dist_min / (activation_raw ** 2 + 1e-10)
 
 **Proposed modification.** Compute the residual across all reference genes and compare it with notexin samples at the same estimated time.
 
-### Projection of individual cells
-
-**Implementation**: Each cell is projected independently.
-
-```python
-E = raw_X[:, cell_idx].toarray().astype(float)   # one row per cell
-best_idx = sq_dists.argmin(axis=1)               # nearest trajectory point per cell
-```
-
-**Rationale.** Within a mouse, cells are dispersed in PC space over a range comparable to the full trajectory. The trajectory also changes more slowly after the first days, so a given dispersion corresponds to larger time intervals: ±10 h at day 1, ±27 h at day 3.5 and ±95 h at day 7.
-
-**Result.** Profiles simulated on the trajectory with the measured single-cell variance are recovered accurately to day 3.5; beyond this, single-cell estimates are biased toward earlier times (300 h is recovered as 250 h). Thirty-cell pseudobulks are recovered accurately at all times (Figure 8).
-
-<img width="750" height="425" alt="09_issue7_single_cell_noise" src="https://github.com/user-attachments/assets/3b6ad3d5-a94c-479b-8726-4b2f1a6033b2" />
-
-**Figure 8.** Estimated versus simulated time for profiles placed on the reference trajectory with measured single-cell noise, for single cells and 30-cell pseudobulks (median and interquartile range).
-
-**Proposed modification.** Estimate time for pseudobulks (per mouse) or metacells of approximately 30 cells.
-
 ### Trajectory range beyond the notexin timepoints
 
 **Implementation**:  The trajectory grid extends to 336 h, and cells collected before day 15 are retained.
@@ -264,145 +238,6 @@ adata = adata[adata.obs['Time.Point'] < 15]    # retains VML day 14
 **Figure 9.** Fraction of notexin fibroblasts assigned to trajectory times beyond 168 h by v3, by collection time.
 
 **Proposed modification.** Restrict estimation to 0–168 h and report later samples as outside the validated range.
-
-### Combined effect within v3
-
-Modifications 4.1, 4.3, 4.4 and 4.5 together reduce the MAE from 41 h to 29 h (Figure 10). Estimates after day 3 remain later than collection times, consistent with the difference between the reference (multi-organ spatial pseudobulk) and the projected data (single cells from one tissue).
-
-<img width="750" height="425" alt="11_v3_fixes_scorecard" src="https://github.com/user-attachments/assets/73403617-1db1-4f90-a427-7624a9597e3b" />
-
-**Figure 10.** MAE per notexin fibroblast mouse for v3 and for v3 with modifications 4.1, 4.3, 4.4 and 4.5.
-
----
-
-## Additional analyses
-
-### Joint projection of notexin and VML cells
-
-The export in cell 7 of the saved v3 run (`dc_both.csv`, 8,628 cells) corresponds to `dc_both.h5ad` after the `Time.Point < 15` filter. Notexin and VML dendritic cells were therefore projected jointly, and gene selection, centring and the classification threshold were derived from the combined object.
-
-In the combined fibroblast object, notexin cells constitute 93% of the total. Projected alone, VML day-7 3 mm fibroblasts are estimated 6 h later than 2 mm fibroblasts; projected jointly with notexin cells, 78 h earlier (Figure 11). Notexin estimates change by approximately 3 h.
-
-<img width="750" height="425" alt="12_pooling_changes_answer" src="https://github.com/user-attachments/assets/bfad4b5a-32a2-41c7-a198-4cb3f0908751" />
-
-**Figure 11.** Difference in median estimated time between VML day-7 3 mm and 2 mm fibroblasts, with VML projected alone or jointly with notexin cells.
-
-**Proposed modification.** Derive all parameters from the notexin reference only and project VML samples against the fixed reference with a VML-specific baseline.
-
-### Dendritic cells
-
-v3 median estimates for notexin dendritic cells range from 63 to 110 h across collection times of 0–168 h (Figure 12).
-
-<img width="750" height="425" alt="13_v3_dendritic_cells" src="https://github.com/user-attachments/assets/9449862c-acf4-4d20-badc-b3fd60db1116" />
-
-**Figure 12.** Median v3 estimate per collection time for notexin dendritic cells.
-
-### Muscle-only spatial reference
-
-The muscle samples of the multi-organ Visium dataset cover three timepoints (0, 7 and 14 days), with the day-0 samples from a different study. Changes relative to uninjured are highly correlated between day 7 and day 14 (Pearson r = 0.91; Figure 13), so these samples do not resolve the two timepoints.
-
-<img width="750" height="425" alt="14_visium_muscle_d7_vs_d14" src="https://github.com/user-attachments/assets/d16ba6b4-585a-450a-98d7-5dc2ca857262" />
-
-**Figure 13.** Log fold change relative to uninjured for muscle Visium samples at day 7 versus day 14.
-
----
-
-## Revised approach (v4)
-
-v4 derives the reference from the notexin scRNA-seq dataset and estimates time per mouse or per 30-cell metacell. The implementation is in `New_Work_AG_9_24_26/cellprojection-v4/CellProjection-v4.ipynb`.
-
-1. **Data harmonisation.** A single set of rules is applied to all objects: duplicate samples are identified from expression, metadata encodings are harmonised, and age, sequencing depth and sex are attached to each sample.
-2. **Pseudobulk.** Expression is averaged per mouse within each cell type.
-3. **Reference.** For each gene, a natural cubic spline in log(time + 1) with an age term is fitted to the notexin pseudobulks. Genes are retained if their time effect is significant in both single-study age groups (old mice, GSE162172; geriatric mice, GSE232106). Dissociation-associated, ribosomal and mitochondrial genes are excluded.
-4. **Estimation.** Each sample is assigned a posterior distribution over 0–168 h; the 80% credible interval is calibrated on held-out notexin mice. Each sample also has a response size, the magnitude of its change relative to notexin (1 = notexin magnitude), so that time is inferred from which genes have changed as well as from the magnitude of change.
-5. **Application to VML.** VML samples are projected onto the fixed notexin reference with a VML-specific baseline estimated from the VML uninjured sample and shrunk toward the notexin baseline.
-
-Model, as implemented in the v4 notebook:
-
-```python
-# expression of gene g in sample s:  y = f_g(0) + offset_g + s * (f_g(t) - f_g(0))
-# f_g: spline in log(hours + 1), fitted on notexin mice only
-# offset_g: VML baseline shift (0 for notexin), shrunk toward 0
-# s: response size, shrunk toward 1; t: time post-injury (0-168 h)
-```
-
-**Accuracy.** Under leave-one-mouse-out validation, the MAE for notexin fibroblasts is 13 h (v3: 41 h), and 81% of 80% credible intervals contain the collection time (Figure 14).
-
-<img width="750" height="425" alt="16_v4_vs_v3_fibroblasts" src="https://github.com/user-attachments/assets/6b028dc3-4a17-4b8d-a2b6-e0c596fe2255" />
-
-**Figure 14.** Estimated versus collection time per notexin fibroblast mouse. (a) v3. (b) v4, leave-one-mouse-out.
-
-Accuracy is similar across cell types (Figure 15). Under leave-one-study-out validation, the MAE increases to 14–44 h.
-
-<img width="750" height="425" alt="17_v4_all_cell_types" src="https://github.com/user-attachments/assets/8c72abf3-da48-4ddc-bc26-fa2d2f99ff0c" />
-
-**Figure 15.** v4 MAE per mouse by cell type under leave-one-mouse-out and leave-one-study-out validation. The dashed line marks the v3 MAE for fibroblasts.
-
-| Cell type | MAE, leave-one-mouse-out (h) | MAE, leave-one-study-out (h) |
-| --- | --- | --- |
-| Fibroblasts | 13 | 27 |
-| Macrophages | 14 | 20 |
-| Endothelial cells | 17 | 29 |
-| Satellite cells | 14 | 23 |
-| Dendritic cells | 15 | 22 |
-| Myonuclei | 10 | 14 |
-| T cells | 26 | 44 |
-
-**Multi-organ reference trajectory.** When the multi-organ trajectory is used within the v4 framework, with each gene's scale fitted on notexin, the MAE for notexin fibroblasts is 15 h, equal to that of the notexin-derived trajectory on the same genes (Figure 16). Refitting the multi-organ trajectory without the six VML muscle samples does not change this result. The shape of the multi-organ trajectory therefore describes the temporal response of muscle fibroblasts, and it can serve as a reference within v4.
-
-<img width="750" height="425" alt="18_cross_organ_calibrated" src="https://github.com/user-attachments/assets/a44149a1-0729-4451-bded-13e1215501b6" />
-
-**Figure 16.** MAE per notexin fibroblast mouse for v3 and for v4 estimation with the multi-organ or notexin-derived trajectory, on the same genes.
-
----
-
-## Application to the VML scRNA-seq dataset
-
-**Response size.** Relative to their own uninjured sample, VML day-7 fibroblasts, endothelial cells and satellite cells have response sizes of 0.00–0.07, compared with approximately 1.0 for notexin day-7 mice (Figure 17; Table). Along the notexin trajectory, these samples remain close to the VML uninjured state, and their estimated times are near 0 h. VML macrophages have response sizes of 0.66 (2 mm) and 0.32 (3 mm).
-
-<img width="750" height="425" alt="19_vml_response_size" src="https://github.com/user-attachments/assets/0fec3b95-1d4b-42e3-8648-60b14bb9d42f" />
-
-**Figure 17.** Response size of VML day-7 samples by cell type. Grey bars, 10th–90th percentile of notexin day-7 mice (leave-one-mouse-out).
-
-| Cell type | VML 2 mm | VML 3 mm | Notexin day 7 (median) |
-| --- | --- | --- | --- |
-| Fibroblasts | 0.02 | 0.00 | 1.01 |
-| Macrophages | 0.66 | 0.32 | 0.90 |
-| Endothelial cells | 0.00 | 0.00 | 0.98 |
-| Satellite cells | 0.07 | 0.03 | 0.99 |
-| Dendritic cells | 1.16 | 1.18 | 0.99 |
-
-**Macrophage time estimates.** VML day-7 2 mm macrophages are estimated at 140 h (80% credible interval 64–168 h) and 3 mm macrophages at 40 h (1–90 h; Figure 18). The posterior probability that the 3 mm sample is earlier than the 2 mm sample is 0.78.
-
-<img width="750" height="425" alt="20_vml_macrophages" src="https://github.com/user-attachments/assets/72692124-0b84-457c-9e49-8cd44293db10" />
-
-**Figure 18.** Posterior distributions of estimated time for VML day-7 macrophages (2 mm and 3 mm). The dashed line marks the collection time.
-
-**Off-trajectory residual.** Relative to notexin day-7 mice, the residual is 2.6-fold (2 mm) and 3.9-fold (3 mm) higher in VML fibroblasts, and 2.1-fold and 5.8-fold higher in VML macrophages (Figure 19). VML dendritic cells show residuals more than 20-fold higher, indicating that they differ substantially from notexin dendritic cells; their time estimates are therefore not informative.
-
-<img width="750" height="425" alt="21_vml_unexplained_signal" src="https://github.com/user-attachments/assets/6c089a03-8134-4406-9298-039deddc41de" />
-
-**Figure 19.** Off-trajectory residual of VML day-7 samples relative to the notexin day-7 median, by cell type.
-
-### Limitations of the VML scRNA-seq dataset
-
-- **One sample per defect size and timepoint**, each pooled from two mice. Inter-animal variation cannot be estimated, so 2 mm–3 mm differences cannot be tested statistically. The notexin scRNA-seq dataset contains 3–4 mice per age group and timepoint.
-- **One uninjured sample.** The VML baseline is estimated from this single sample, so sample-specific effects propagate to all VML estimates. The second uninjured sample deposited on GEO (GSM5061892) would allow this to be assessed.
-- **Notexin scRNA-seq data end at day 7.** VML samples from day 14 onward lie outside the validated range.
-- **Different muscle, study and ambient-RNA correction.** VML samples are from quadriceps and were processed with CellBender; notexin samples are from tibialis anterior and were processed with SoupX. Without samples processed by both pipelines, a reduced biological response cannot be distinguished from a technical difference.
-
----
-
-## Open items
-
-| Item | Status | Requirement |
-| --- | --- | --- |
-| Additional VML mice per condition | Requires data | New samples, preferably processed alongside notexin samples |
-| GEO samples absent from the objects (GSM5061892, GSM4977802) | Requires data | Download, processing and annotation |
-| Reference beyond day 7 | Requires data | Regenerating scRNA-seq data after day 7 (e.g. public notexin datasets to day 21) |
-| Genes contributing to the VML off-trajectory residual | Feasible with current data | Gene-level residuals in VML fibroblasts and macrophages |
-| Within-mouse variation in progression | Feasible with current data | Dispersion of metacell estimates within mice compared with the dispersion expected from sampling noise |
-| Cell-type composition over time | Feasible with current data | A second reference based on cell-type proportions per mouse |
 
 ## Code availability
 
